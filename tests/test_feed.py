@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import csv
 import json
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from sqlalchemy import create_engine, text
 
+import run
 from app import main as commands
 from app.browser import BrowserSession
+from app.database import IssueRepository
 from app.exceptions import IncompleteDataError
 from tests.conftest import make_violation
 
@@ -50,10 +54,13 @@ def amazon(monkeypatch):
 
 
 def test_dry_run_reads_every_page(amazon, settings, capsys):
-    path = commands.dry_run(settings)
+    lines = dict(commands.dry_run(settings))
+    path = Path(lines["File"])
     with path.open(encoding="utf-8-sig", newline="") as handle:
         assert [r["asin"] for r in csv.DictReader(handle)] == ["A", "B", "C"]
-    assert "3 open issue(s), nothing was saved" in capsys.readouterr().out
+    assert lines["Issues"] == "3 open (Product safety 2, Product condition 1)"
+    assert "Not changed" in lines["Database"]
+    assert "Product condition" in capsys.readouterr().out
 
 
 def test_a_count_that_does_not_match_stops_after_one_retry(amazon, settings):
@@ -62,3 +69,17 @@ def test_a_count_that_does_not_match_stops_after_one_retry(amazon, settings):
         commands.dry_run(settings)
     assert amazon["loads"] == 2
     assert not list(settings.preview_dir.iterdir())
+
+
+def test_a_full_run_saves_and_logs_the_result(amazon, settings, tmp_path, monkeypatch):
+    for key in ("DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD"):
+        monkeypatch.setenv(key, "x")
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    monkeypatch.setattr(IssueRepository, "connect", lambda config: IssueRepository(engine))
+    assert run.main([]) == 0
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT COUNT(*) FROM account_health_issues")).scalar() == 3
+    engine.dispose()
+    log = (settings.log_dir / "listing_issues.log").read_text(encoding="utf-8")
+    assert "Step 3 of 3: Save to the database" in log
+    assert "Database : Saved. 3 new, 0 already known, 0 resolved" in log

@@ -104,7 +104,7 @@ class IssueRepository:
             inspector = inspect(self.engine)
             if not inspector.has_table(self.table.name):
                 self.table.create(self.engine)
-                logger.info("Created table %s", self.table.name)
+                logger.info("Created the table %s", self.table.name)
                 return
             existing = {column["name"] for column in inspector.get_columns(self.table.name)}
         except SQLAlchemyError as exc:

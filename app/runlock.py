@@ -43,13 +43,6 @@ def _unlock(handle: IO[str]) -> None:
         msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def _read_holder(lock_file: Path) -> str:
-    try:
-        return lock_file.read_text(encoding="utf-8").strip() or "unknown"
-    except OSError:
-        return "unknown"
-
-
 @contextmanager
 def run_lock(lock_file: Path, *, enabled: bool = True) -> Iterator[None]:
     """Hold an exclusive lock for the duration of the block.
@@ -68,8 +61,7 @@ def run_lock(lock_file: Path, *, enabled: bool = True) -> Iterator[None]:
             _try_lock(handle)
         except OSError as exc:
             raise LockError(
-                f"Another run is in progress (lock {lock_file}, holder pid "
-                f"{_read_holder(lock_file)}). Refusing to start a second run."
+                "Another run is still going, so this one did not start."
             ) from exc
 
         handle.seek(0)

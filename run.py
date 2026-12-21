@@ -27,6 +27,7 @@ from app import main as commands
 from app.config import load_database_config, load_settings
 from app.exceptions import ConfigurationError, ListingIssuesError
 from app.logging_config import configure_logging, get_logger
+from app.run_log import RunLog
 from app.runlock import run_lock
 
 
@@ -70,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
                       retention_days=settings.log_retention_days)
     logger = get_logger("cli")
     headless = False if args.headed else None
+    log = RunLog()
     try:
         # One at a time: two Chromiums cannot share the saved profile.
         with run_lock(settings.lock_file):
@@ -78,19 +80,23 @@ def main(argv: list[str] | None = None) -> int:
             elif args.check_session:
                 print(commands.check_session(settings, headless=headless))
             elif args.dry_run:
-                print(f"\nFull rows: {commands.dry_run(settings, headless=headless)}")
+                log.start("Test run: read Amazon's policy issues, save nothing")
+                log.success(commands.dry_run(settings, headless=headless))
             elif args.inspect_page:
                 print(f"Saved to: {commands.inspect_page(settings, headless=headless)}")
             else:
-                commands.run(settings, load_database_config(), headless=headless)
+                log.start("Read Amazon's policy issues and save them to the database")
+                log.success(commands.run(settings, load_database_config(), headless=headless))
     except ListingIssuesError as exc:
-        logger.error("%s: %s", type(exc).__name__, exc)
+        logger.debug("%s", type(exc).__name__, exc_info=True)
+        log.failure(exc)
         return exc.exit_code
     except KeyboardInterrupt:
-        logger.warning("Interrupted")
+        logger.warning("Stopped by hand")
         return 130
-    except Exception:  # noqa: BLE001
-        logger.exception("Unexpected failure")
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Technical details:")
+        log.failure(exc)
         return 1
     return 0
 

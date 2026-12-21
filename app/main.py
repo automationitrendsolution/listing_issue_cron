@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
@@ -12,13 +11,14 @@ from typing import Any
 from .auth import is_showing_sign_in, sign_in_interactive
 from .browser import BrowserSession
 from .config import DatabaseConfig, Settings
-from .database import IssueRepository, SaveResult
+from .database import IssueRepository
 from .exceptions import AuthenticationError, ListingIssuesError
 from .feed import Collected, FeedListener, collect
 from .inspector import ResponseRecorder, inspect, wait_until_stable
 from .issues_page import IssuesPage
-from .logging_config import get_logger
+from .logging_config import IST, get_logger
 from .processor import to_row
+from .run_log import category_name, describe_issues, describe_save
 from .selectors import Selectors
 from .timeutils import file_stamp, now_utc
 
@@ -30,12 +30,17 @@ SESSION_LOG = "session_checks.log"
 READ_ATTEMPTS = 2
 
 
-def run(settings: Settings, database: DatabaseConfig, *, headless: bool | None = None) -> SaveResult:
-    """Read every issue and save them."""
+def run(
+    settings: Settings, database: DatabaseConfig, *, headless: bool | None = None
+) -> list[tuple[str, str]]:
+    """Read every issue and save them.  Returns the lines for the result block."""
+    logger.info("Step 1 of 3: Connect to the database")
     repository = IssueRepository.connect(database)
     try:
         repository.prepare()  # before the browser: a bad login should fail fast
+        logger.info("Step 2 of 3: Read the issues from Amazon")
         collected, rows = read_issues(settings, headless=headless)
+        logger.info("Step 3 of 3: Save to the database")
         result = repository.save(
             rows,
             marketplace_id=collected.marketplace_id,
@@ -45,18 +50,17 @@ def run(settings: Settings, database: DatabaseConfig, *, headless: bool | None =
         )
     finally:
         repository.dispose()
-    logger.info("Saved: %d new, %d updated, %d resolved, %d expired",
-                result.inserted, result.updated, result.resolved, result.expired)
-    return result
+    return [*describe_issues(rows), describe_save(result)]
 
 
-def dry_run(settings: Settings, *, headless: bool | None = None) -> Path:
+def dry_run(settings: Settings, *, headless: bool | None = None) -> list[tuple[str, str]]:
     """Read every issue, show them and write a CSV.  Never opens the database."""
     collected, rows = read_issues(settings, headless=headless)
     path = settings.preview_dir / f"{file_stamp()}_issues.csv"
     _write_csv(path, rows)
-    _print_preview(collected, rows)
-    return path
+    _print_preview(rows)
+    return [*describe_issues(rows), ("Database", "Not changed: this was only a test"),
+            ("File", str(path))]
 
 
 def read_issues(
@@ -74,7 +78,8 @@ def read_issues(
         except ListingIssuesError as exc:
             if not exc.transient or attempt == READ_ATTEMPTS:
                 raise
-            logger.warning("Attempt %d failed (%s); trying once more", attempt, exc)
+            logger.warning("That did not work: %s", exc)
+            logger.info("Trying once more")
     return collected, [to_row(v, collected.marketplace_id) for v in collected.violations]
 
 
@@ -145,17 +150,15 @@ def _write_csv(path: Path, rows: Sequence[dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
-def _print_preview(collected: Collected, rows: Sequence[dict[str, Any]]) -> None:
-    print(f"\nDRY RUN: {len(rows)} open issue(s), nothing was saved.")
-    print("Amazon's own counts, all matched:", dict(collected.counts))
-    print("Next step:", dict(Counter(r["next_step"] for r in rows)))
-    print(f"\n{'Category':<28} {'ASIN':<11} {'Raised':<10} {'Due':<10} {'Left':>4} "
+def _print_preview(rows: Sequence[dict[str, Any]]) -> None:
+    print(f"\n{'Category':<22} {'ASIN':<11} {'Raised':<10} {'Due':<10} {'Left':>4} "
           f"{'At risk $':>10}  {'Action taken':<27} Next step")
     for r in sorted(rows, key=lambda r: (r["category"], str(r["due_date"]))):
-        print(f"{r['category'][:28]:<28} {r['asin'] or '-':<11} {r['issue_date']!s:<10} "
+        print(f"{category_name(r['category'])[:22]:<22} {r['asin'] or '-':<11} {r['issue_date']!s:<10} "
               f"{r['due_date'] or '-'!s:<10} {'-' if r['days_left'] is None else r['days_left']:>4} "
               f"{'-' if r['at_risk_sales'] is None else r['at_risk_sales']:>10}  "
               f"{(r['action_taken'] or '-')[:27]:<27} {r['next_step'] or '-'}")
+    print()
 
 
 def _last_login(settings: Settings) -> Path:
@@ -172,6 +175,6 @@ def _session_age(settings: Settings) -> str:
 
 
 def _record_check(settings: Settings, age: str, result: str) -> None:
-    line = f"{now_utc():%Y-%m-%d %H:%M:%SZ} | {age} after sign-in | {' '.join(result.split())}\n"
+    line = f"{now_utc().astimezone(IST):%Y-%m-%d %H:%M:%S} IST | {age} after sign-in | {' '.join(result.split())}\n"
     with (settings.log_dir / SESSION_LOG).open("a", encoding="utf-8") as handle:
         handle.write(line)

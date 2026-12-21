@@ -96,7 +96,7 @@ def collect(page: Page, listener: FeedListener, selectors: Selectors) -> Collect
         violations = body.get("violations")
         if not isinstance(violations, list):
             raise NavigationError("Amazon's issue list has changed: it has no 'violations'.")
-        logger.info("Page %d of the list: %d issue(s)", number, len(violations))
+        logger.info("Page %d: %d issue(s)", number, len(violations))
         for violation in violations:
             found[str(violation.get("violationId"))] = violation
         token = body.get("nextPageToken")
@@ -146,7 +146,7 @@ def _verify(
              if expected.get(name, 0) != actual.get(name, 0)}
     if wrong:
         raise IncompleteDataError(f"The issue counts do not match, so nothing was saved: {wrong}")
-    logger.info("All %d issue(s) read; every category matches Amazon's count", len(violations))
+    logger.info("All %d issue(s) read, the same number Amazon shows", len(violations))
     return {name: count for name, count in sorted(expected.items()) if count}
 
 

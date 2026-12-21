@@ -1,10 +1,10 @@
-"""Logging setup.
+"""Logging setup: a console stream and a daily file, in the same plain layout.
 
-Two sinks: a console stream (captured by the scheduler into
-``logs/scheduler-output.log``) and a
-rotating file under ``LOG_DIR``.  A redaction filter is installed on both so a
-stray DSN or password can never reach disk.  Page contents are never logged --
-only file names and counts.
+    2026-12-22 09:00:31 IST | INFO  | Amazon   | Page 1: 25 issues
+
+Written for whoever reads the log.  Times are India time, whatever the server's
+clock is set to.  Module names and line numbers appear only at LOG_LEVEL=DEBUG.
+Passwords are masked, and page contents are never logged.
 """
 
 from __future__ import annotations
@@ -13,21 +13,28 @@ import logging
 import logging.handlers
 import re
 import sys
-import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 LOGGER_NAME = "listing-issues"
 LOG_FILE_NAME = "listing_issues.log"
 
-_CONSOLE_FORMAT = "%(asctime)sZ %(levelname)-8s %(name)s | %(message)s"
-_FILE_FORMAT = "%(asctime)sZ %(levelname)-8s %(name)s [%(process)d] %(module)s:%(lineno)d | %(message)s"
+#: India time.  It has no daylight saving, so a fixed offset is exact.
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
 
-
-def _utc_formatter(fmt: str) -> logging.Formatter:
-    """Log timestamps in UTC, matching the UTC values stored in MySQL."""
-    formatter = logging.Formatter(fmt)
-    formatter.converter = time.gmtime
-    return formatter
+#: Logger name -> the part of the job, as shown in the log.
+_AREAS = {
+    "browser": "Browser",
+    "auth": "Sign-in",
+    "account-picker": "Sign-in",
+    "issues-page": "Amazon",
+    "selectors": "Amazon",
+    "feed": "Amazon",
+    "inspector": "Amazon",
+    "processor": "Issues",
+    "database": "Database",
+}
+_LEVELS = {"WARNING": "WARN", "CRITICAL": "FATAL"}
 
 #: Patterns scrubbed from every log record.  Each keeps group 1 as the literal
 #: prefix so the replacement stays readable.
@@ -65,19 +72,30 @@ def _redact(value: object) -> object:
     return value
 
 
+class ReadableFormatter(logging.Formatter):
+    def __init__(self, *, detailed: bool = False) -> None:
+        super().__init__()
+        self.detailed = detailed
+
+    def format(self, record: logging.LogRecord) -> str:
+        stamp = datetime.fromtimestamp(record.created, IST).strftime("%Y-%m-%d %H:%M:%S IST")
+        level = _LEVELS.get(record.levelname, record.levelname)
+        area = _AREAS.get(record.name.rsplit(".", 1)[-1], "Run")
+        line = f"{stamp} | {level:<5} | {area:<8} | {record.getMessage()}"
+        if self.detailed:
+            line += f"  [{record.module}:{record.lineno}]"
+        if record.exc_info:
+            line += "\n" + self.formatException(record.exc_info)
+        return line
+
+
 def configure_logging(
     log_dir: Path,
     *,
     level: str = "INFO",
     retention_days: int = 14,
-    console_level: str | None = None,
 ) -> logging.Logger:
     """Configure and return the ``listing-issues`` logger.
-
-    Args:
-        console_level: Minimum level echoed to stdout.  Cron runs pass
-            ``WARNING`` (``--quiet``) so the scheduler output holds only problems while
-            the full record goes to ``listing_issues.log``.
 
     Safe to call more than once; existing handlers are replaced.
     """
@@ -91,10 +109,10 @@ def configure_logging(
         handler.close()
 
     redactor = RedactingFilter()
+    formatter = ReadableFormatter(detailed=logger.level <= logging.DEBUG)
 
     stream = logging.StreamHandler(sys.stdout)
-    stream.setFormatter(_utc_formatter(_CONSOLE_FORMAT))
-    stream.setLevel(console_level or level)
+    stream.setFormatter(formatter)
     stream.addFilter(redactor)
     logger.addHandler(stream)
 
@@ -105,7 +123,7 @@ def configure_logging(
         encoding="utf-8",
         utc=True,
     )
-    file_handler.setFormatter(_utc_formatter(_FILE_FORMAT))
+    file_handler.setFormatter(formatter)
     file_handler.addFilter(redactor)
     logger.addHandler(file_handler)
 

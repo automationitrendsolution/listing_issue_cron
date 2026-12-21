@@ -66,12 +66,12 @@ def sign_in(session: BrowserSession, config: Settings, selectors: Selectors) -> 
             "uv run python run.py --login"
         )
     page = session.page
-    logger.info("Session expired; signing in as %s", _mask_email(config.amazon_email or ""))
+    logger.info("Amazon asks to sign in again; using the saved password for %s", _mask_email(config.amazon_email or ""))
     _assert_no_challenge(session, selectors, stage="before sign-in")
     _submit_credentials(session, page, selectors, config.amazon_email or "",
                         config.amazon_password or "")
     _assert_no_challenge(session, selectors, stage="after sign-in")
-    logger.info("Sign-in submitted; now at %s", safe_url(page.url))
+    logger.debug("Sign-in submitted; now at %s", safe_url(page.url))
 
 
 def sign_in_interactive(
@@ -97,7 +97,7 @@ def sign_in_interactive(
         password = config.amazon_password or secret_prompt("Password (not shown, not stored): ")
         _submit_credentials(session, page, selectors, email, password)
     _answer_otp_if_asked(session, selectors, prompt=prompt, announce=announce)
-    logger.info("Interactive sign-in finished; now at %s", safe_url(page.url))
+    logger.debug("Interactive sign-in finished; now at %s", safe_url(page.url))
 
 
 # -- helpers ------------------------------------------------------------------

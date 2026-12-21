@@ -83,7 +83,7 @@ class IssuesPage:
                 f"Expected the Product Policies page but Seller Central opened "
                 f"{safe_url(self.page.url)}. Check that this user can view Account Health."
             )
-        logger.info("Product Policies page is open (%s)", state.value)
+        logger.info("Signed in; the Product Policies page is open (%s)", state.value)
         return state
 
     def goto(self) -> None:
@@ -93,13 +93,14 @@ class IssuesPage:
         through sign-in and straight back.  Wait until the URL has left it, or
         a real sign-in form is showing.
         """
-        logger.info("Opening %s", safe_url(self.settings.issues_url))
+        logger.info("Opening the Product Policies page")
+        logger.debug("Address: %s", safe_url(self.settings.issues_url))
         try:
             self.page.goto(self.settings.issues_url, wait_until="domcontentloaded")
         except PlaywrightError as exc:
             if "interrupted by another navigation" not in str(exc):
                 raise NavigationError(f"Could not open the page: {exc}") from exc
-            logger.info("Amazon redirected during page load (session check); waiting for it")
+            logger.debug("Amazon redirected during page load (session check); waiting for it")
         deadline = time.monotonic() + REDIRECT_SETTLE_SECONDS
         while time.monotonic() < deadline:
             try:

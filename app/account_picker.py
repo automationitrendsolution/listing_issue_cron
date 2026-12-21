@@ -12,7 +12,7 @@ from pathlib import Path
 from playwright.sync_api import Error as PlaywrightError, Locator, Page
 
 from .browser import BrowserSession, safe_url
-from .exceptions import AuthenticationError, NavigationError
+from .exceptions import AccountChoiceError, NavigationError
 from .logging_config import get_logger
 from .selectors import Selectors
 from .timeutils import file_stamp
@@ -62,23 +62,21 @@ class AccountPicker:
         """Select the marketplace and confirm.
 
         Raises:
-            AuthenticationError: The marketplace is not in the list, or is in
+            AccountChoiceError: The marketplace is not in the list, or is in
                 it more than once.  Nothing was selected; a person decides.
             NavigationError: The confirm button was missing or disabled, or
                 Seller Central stayed on the picker.
         """
-        logger.info("Seller Central is asking which account to use; choosing %r", self.marketplace)
+        logger.info("Amazon asks which account to use; choosing %s", self.marketplace)
         self.snapshot()
         option = self._find_option()
         if option is None:
             self.session.capture_failure("account-picker-marketplace-missing")
-            raise AuthenticationError(
-                f"'{self.marketplace}' is not in Seller Central's account list, so no account "
-                "was selected (ACCOUNT_MARKETPLACE in .env). Choose it by hand during: "
-                "uv run python run.py --login"
+            raise AccountChoiceError(
+                f"'{self.marketplace}' is not in Amazon's account list, so no account was chosen."
             )
         option.click()
-        logger.info("Selected %r in the account list", self.marketplace)
+        logger.debug("Selected %r in the account list", self.marketplace)
 
         confirm = self.sel.find(self.page, "account_picker_confirm", timeout_ms=10_000)
         if confirm is None:
@@ -94,14 +92,14 @@ class AccountPicker:
                 "click may not have selected it ('account_picker_option')."
             )
         confirm.click()
-        logger.info("Clicked 'Select account'; waiting for Seller Central to load")
+        logger.debug("Clicked 'Select account'; waiting for Seller Central to load")
         if not self._wait_until_left(PICKER_LEAVE_SECONDS):
             self.session.capture_failure("account-picker-still-showing")
             raise NavigationError(
                 f"Seller Central still shows 'Select an account' {PICKER_LEAVE_SECONDS}s after "
                 "confirming."
             )
-        logger.info("Account %r selected", self.marketplace)
+        logger.info("Account chosen: %s", self.marketplace)
 
     def snapshot(self) -> Path | None:
         """Screenshot + structure snapshot of the picker, for checking selectors.
@@ -116,7 +114,7 @@ class AccountPicker:
             out.write_text(json.dumps({"url": safe_url(self.page.url),
                                        "title": self.page.title(),
                                        "elements": structure}, indent=2), encoding="utf-8")
-            logger.info("Saved account picker structure %s", out)
+            logger.debug("Saved account picker structure %s", out)
         except Exception as exc:  # noqa: BLE001 - diagnostics must never stop the run
             logger.warning("Could not save the account picker structure: %s", exc)
         return shot
@@ -157,7 +155,7 @@ class AccountPicker:
                 return option
         search = self.sel.find(self.page, "account_picker_search", timeout_ms=1_000)
         if search is not None:
-            logger.info("Searching the account list for %r", self.marketplace)
+            logger.debug("Searching the account list for %r", self.marketplace)
             search.fill(self.marketplace)
             search.press("Enter")
             self.page.wait_for_timeout(1_000)
@@ -168,7 +166,7 @@ class AccountPicker:
             toggle = self.sel.find(self.page, "account_picker_group_toggle", timeout_ms=1_000)
             if toggle is None:
                 break
-            logger.info("Expanding account group %r", _text(toggle).strip()[:60])
+            logger.debug("Expanding account group %r", _text(toggle).strip()[:60])
             toggle.click()
             self.page.wait_for_timeout(500)
             option = self._visible_option()
@@ -180,16 +178,15 @@ class AccountPicker:
         """The marketplace, scrolled into view -- or None if not shown yet.
 
         Raises:
-            AuthenticationError: It is listed more than once (several accounts):
+            AccountChoiceError: It is listed more than once (several accounts):
                 not ours to guess.
         """
         options = self._options()
         if len(options) > 1:
             self.session.capture_failure("account-picker-ambiguous")
-            raise AuthenticationError(
-                f"'{self.marketplace}' appears {len(options)} times in the account list "
-                "(several accounts?), so none was selected. Choose by hand during: "
-                "uv run python run.py --login"
+            raise AccountChoiceError(
+                f"'{self.marketplace}' appears {len(options)} times in Amazon's account list, so "
+                "no account was chosen."
             )
         # Displayed (even if scrolled out of the box's view): bring it into
         # view.  Not displayed: it is inside a collapsed group.

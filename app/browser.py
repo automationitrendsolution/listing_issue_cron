@@ -54,6 +54,7 @@ class BrowserSession:
         self._playwright: Playwright | None = None
         self._context: BrowserContext | None = None
         self._page: Page | None = None
+        self._captured = False
 
     def __enter__(self) -> BrowserSession:
         self.start()
@@ -65,15 +66,15 @@ class BrowserSession:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        if exc is not None and not isinstance(exc, KeyboardInterrupt):
+        # Most failures have already taken their own, better-timed picture.
+        if exc is not None and not self._captured and not isinstance(exc, KeyboardInterrupt):
             self.capture_failure("unhandled-error")
         self.close()
 
     def start(self) -> None:
         for path in (self.config.session_dir, self.config.screenshot_dir):
             path.mkdir(parents=True, exist_ok=True)
-        logger.info("Launching Chromium (headless=%s, profile=%s)",
-                    self.headless, self.config.session_dir)
+        logger.info("Browser started (%s)", "hidden" if self.headless else "visible window")
         self._playwright = sync_playwright().start()
         try:
             self._context = self._playwright.chromium.launch_persistent_context(
@@ -104,7 +105,7 @@ class BrowserSession:
             try:
                 self._context.close()
             except Exception as exc:  # pragma: no cover - best effort
-                logger.warning("Error closing browser context: %s", exc)
+                logger.debug("Error closing browser context: %s", exc)
             finally:
                 self._context = None
                 self._page = None
@@ -112,7 +113,7 @@ class BrowserSession:
             try:
                 self._playwright.stop()
             except Exception as exc:  # pragma: no cover - best effort
-                logger.warning("Error stopping Playwright: %s", exc)
+                logger.debug("Error stopping Playwright: %s", exc)
             finally:
                 self._playwright = None
 
@@ -147,7 +148,7 @@ class BrowserSession:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             self._page.screenshot(path=str(path), full_page=True)
-            logger.info("Saved screenshot %s", path)
+            logger.debug("Saved screenshot %s", path)
             return path
         except Exception as exc:  # pragma: no cover - best effort
             logger.warning("Could not capture screenshot %s: %s", label, exc)
@@ -167,5 +168,7 @@ class BrowserSession:
         if shot is not None:
             details["screenshot"] = str(shot)
         if details:
-            logger.error("Browser failure context (%s): %s", label, details)
+            self._captured = True
+            logger.debug("Browser failure context (%s): %s", label, details)
+            logger.error("Picture of the page saved to %s", details.get("screenshot", "(failed)"))
         return details
