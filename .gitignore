@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Secrets -- never commit
+.env
+.env.*
+!.env.example
+
+# Signed-in Seller Central browser profile (cookies = live session)
+data/session/
+
+# Real account data and runtime files
+data/screenshots/*
+data/inspect/*
+data/state/*
+data/preview/*
+logs/*
+!**/.gitkeep

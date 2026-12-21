@@ -1,0 +1,95 @@
+{
+  "_comment": "Candidate locators, tried in order until one is visible. Sign-in and account-picker entries come from the order-report cron. Issue-list entries are added after the live page is inspected (run.py --inspect-page). '{label}' is filled in from .env.",
+  "_note_account_picker": "Unified (multi-marketplace) accounts may land on 'Select an account' after sign-in. The tool then picks ACCOUNT_MARKETPLACE (default United States) itself: expand collapsed groups, scroll, select, click 'Select account'. It never picks anything else.",
+  "sign_in_marker": [
+    "form[name='signIn']",
+    "#ap_email",
+    "#ap_email_login",
+    "#ap_password",
+    "input[name='email'][type='email']"
+  ],
+  "security_challenge_marker": [
+    "form[action*='validateCaptcha']",
+    "#auth-mfa-otpcode",
+    "input[name='otpCode']",
+    "img[alt*='captcha' i]",
+    "text=/Enter the characters you see/i",
+    "text=/Two-Step Verification/i"
+  ],
+  "captcha_marker": [
+    "form[action*='validateCaptcha']",
+    "#auth-captcha-image",
+    "img[alt*='captcha' i]",
+    "text=/Enter the characters you see/i"
+  ],
+  "signin_email_input": [
+    "#ap_email_login",
+    "#ap_email",
+    "input[type='email'][name='email']",
+    "input[name='email']"
+  ],
+  "signin_continue_button": [
+    "#continue",
+    "input#continue",
+    "input.a-button-input[type='submit']",
+    "role=button[name=/^continue$/i]"
+  ],
+  "signin_password_input": [
+    "#ap_password",
+    "input[type='password'][name='password']",
+    "input[name='password']"
+  ],
+  "signin_submit_button": [
+    "#signInSubmit",
+    "input#signInSubmit",
+    "role=button[name=/^sign in$/i]"
+  ],
+  "signin_remember_me": [
+    "input[name='rememberMe']",
+    "#rememberMe"
+  ],
+  "signin_error_message": [
+    "#auth-error-message-box",
+    "div.a-alert-error .a-alert-content",
+    "[role='alert'] .a-alert-content"
+  ],
+  "otp_input": [
+    "#auth-mfa-otpcode",
+    "input[name='otpCode']",
+    "input[type='tel'][name*='otp' i]"
+  ],
+  "otp_remember_device": [
+    "#auth-mfa-remember-device",
+    "input[name='rememberDevice']"
+  ],
+  "otp_submit_button": [
+    "#auth-signin-button",
+    "input[name='mfaSubmit']"
+  ],
+  "account_picker_marker": [
+    "text=/Select an account/i",
+    "text=/Select account/i",
+    "[data-test-id*='account-switcher' i]"
+  ],
+  "_note_account_picker_live": "Layout checked against a live screenshot on 2026-10-16: title 'Select an account', a Search box, a sort dropdown 'Alphabetical (A-Z)', account group 'Econour' already open, its marketplaces alphabetical in a scrolling box (United States below the fold, after United Arab Emirates / United Kingdom), and a 'Select account' button that is disabled until a choice is made. The DOM itself is still UNVERIFIED. They use only visible text and standard ARIA, no guessed CSS classes. Every time the picker appears, a screenshot and a structure snapshot (data/screenshots/*_account-picker.png / .json) are saved; check these entries against it and mark them VERIFIED.",
+  "account_picker_option": [
+    "text=\"{label}\""
+  ],
+  "account_picker_search": [
+    "input[placeholder='Search' i]",
+    "role=searchbox",
+    "role=textbox[name=/search/i]"
+  ],
+  "account_picker_group_toggle": [
+    "[aria-expanded='false']:not([aria-haspopup])"
+  ],
+  "account_picker_confirm": [
+    "role=button[name=/^\\s*Select account\\s*$/i]",
+    "kat-button[label='Select account' i]",
+    "button:text-is('Select account')"
+  ],
+  "_note_next_page": "Seen on the live page 2026-12-21: kat-pagination#ahd-pp-pagination-katal-control. Its total-items attribute was wrong (25 when there were 26), so never use it as the total.",
+  "next_page": [
+    "kat-pagination#ahd-pp-pagination-katal-control [aria-label='Navigate forward']"
+  ]
+}
